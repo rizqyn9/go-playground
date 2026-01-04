@@ -9,26 +9,24 @@ import (
 	"gorm.io/gorm"
 )
 
-// User represents a user entity
 type User struct {
-	ID        uuid.UUID      `json:"id" gorm:"type:uuid;primary_key;default:gen_random_uuid()"`
-	Email     string         `json:"email" gorm:"uniqueIndex;not null;size:255"`
-	Username  string         `json:"username" gorm:"uniqueIndex;not null;size:50"`
-	Password  string         `json:"-" gorm:"not null;size:255"`
-	FirstName string         `json:"first_name" gorm:"size:50"`
-	LastName  string         `json:"last_name" gorm:"size:50"`
-	IsActive  bool           `json:"is_active" gorm:"default:true;index"`
-	CreatedAt time.Time      `json:"created_at" gorm:"index"`
-	UpdatedAt time.Time      `json:"updated_at"`
-	DeletedAt gorm.DeletedAt `json:"deleted_at,omitempty" gorm:"index"`
+	ID          uuid.UUID      `json:"id" gorm:"type:uuid;primary_key;default:gen_random_uuid()"`
+	Email       string         `json:"email" gorm:"uniqueIndex;not null;size:255"`
+	Username    string         `json:"username" gorm:"uniqueIndex;not null;size:50"`
+	Password    string         `json:"-" gorm:"not null;size:255"`
+	FirstName   string         `json:"first_name" gorm:"size:50"`
+	LastName    string         `json:"last_name" gorm:"size:50"`
+	IsActive    bool           `json:"is_active" gorm:"default:true;index"`
+	LastLoginAt time.Time      `json:"last_login_at,omitempty"`
+	CreatedAt   time.Time      `json:"created_at" gorm:"index"`
+	UpdatedAt   time.Time      `json:"updated_at"`
+	DeletedAt   gorm.DeletedAt `json:"deleted_at,omitempty" gorm:"index"`
 }
 
-// TableName specifies the table name
 func (User) TableName() string {
 	return "users"
 }
 
-// BeforeCreate hook
 func (u *User) BeforeCreate(tx *gorm.DB) error {
 	if u.ID == uuid.Nil {
 		u.ID = uuid.New()
@@ -39,13 +37,11 @@ func (u *User) BeforeCreate(tx *gorm.DB) error {
 	return nil
 }
 
-// BeforeUpdate hook
 func (u *User) BeforeUpdate(tx *gorm.DB) error {
 	u.UpdatedAt = time.Now()
 	return nil
 }
 
-// UserRepository defines user data access interface
 type UserRepository interface {
 	Create(ctx context.Context, user *User) error
 	GetByID(ctx context.Context, id uuid.UUID) (*User, error)
@@ -58,7 +54,6 @@ type UserRepository interface {
 	ExistsByUsername(ctx context.Context, username string) (bool, error)
 }
 
-// UserFilter holds user filtering parameters
 type UserFilter struct {
 	Search   string
 	IsActive *bool
@@ -68,7 +63,6 @@ type UserFilter struct {
 	SortDir  string
 }
 
-// Domain errors
 var (
 	ErrUserNotFound          = errors.New("user not found")
 	ErrEmailAlreadyExists    = errors.New("email already exists")
