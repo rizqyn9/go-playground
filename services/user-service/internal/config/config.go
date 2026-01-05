@@ -13,6 +13,7 @@ type Config struct {
 	Redis    RedisConfig
 	JWT      JWTConfig
 	Log      LogConfig
+	Tracing  TracingConfig
 }
 
 type AppConfig struct {
@@ -51,6 +52,13 @@ type JWTConfig struct {
 
 type LogConfig struct {
 	Level string
+}
+
+type TracingConfig struct {
+	Enabled        bool
+	JaegerEndpoint string
+	ServiceName    string
+	ServiceVersion string
 }
 
 func Load() (*Config, error) {
@@ -96,6 +104,12 @@ func Load() (*Config, error) {
 		Log: LogConfig{
 			Level: viper.GetString("LOG_LEVEL"),
 		},
+		Tracing: TracingConfig{
+			Enabled:        viper.GetBool("TRACING_ENABLED"),
+			JaegerEndpoint: viper.GetString("JAEGER_ENDPOINT"),
+			ServiceName:    viper.GetString("APP_NAME"),
+			ServiceVersion: viper.GetString("APP_VERSION"),
+		},
 	}
 
 	return cfg, nil
@@ -122,4 +136,6 @@ func setDefaults() {
 	viper.SetDefault("JWT_SECRET", "your-secret-key")
 	viper.SetDefault("JWT_EXPIRATION", 24*time.Hour)
 	viper.SetDefault("LOG_LEVEL", "info")
+	viper.SetDefault("TRACING_ENABLED", true)
+	viper.SetDefault("JAEGER_ENDPOINT", "localhost:4318")
 }

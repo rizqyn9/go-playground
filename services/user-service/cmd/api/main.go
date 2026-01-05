@@ -11,6 +11,7 @@ import (
 	"github.com/gofiber/fiber/v2"
 	"github.com/rizqyn9/go-playground/services/user-service/internal/config"
 	"github.com/rizqyn9/go-playground/services/user-service/internal/delivery/http/handler"
+	"github.com/rizqyn9/go-playground/services/user-service/internal/delivery/http/middleware"
 	"github.com/rizqyn9/go-playground/services/user-service/internal/delivery/http/route"
 	"github.com/rizqyn9/go-playground/services/user-service/internal/domain"
 	"github.com/rizqyn9/go-playground/services/user-service/internal/pkg/jwt"
@@ -20,6 +21,7 @@ import (
 	"github.com/rizqyn9/go-playground/shared/libs/cache"
 	"github.com/rizqyn9/go-playground/shared/libs/database"
 	"github.com/rizqyn9/go-playground/shared/libs/logger"
+	"github.com/rizqyn9/go-playground/shared/libs/tracing"
 	"gorm.io/gorm"
 	gormLogger "gorm.io/gorm/logger"
 )
@@ -30,6 +32,7 @@ func main() {
 		panic(fmt.Sprintf("Failed to load config: %v", err))
 	}
 
+	// Initialize logger
 	appLogger, err := logger.NewLogger(logger.Config{
 		Level:       cfg.Log.Level,
 		Environment: cfg.App.Environment,
@@ -40,7 +43,35 @@ func main() {
 	}
 	defer appLogger.Sync()
 
-	appLogger.Info("Starting user service", logger.String("version", cfg.App.Version))
+	appLogger.Info("Starting user service",
+		logger.String("version", cfg.App.Version),
+		logger.String("environment", cfg.App.Environment),
+	)
+
+	// Initialize tracing
+	tracer, err := tracing.NewTracer(tracing.TracerConfig{
+		ServiceName:    cfg.Tracing.ServiceName,
+		ServiceVersion: cfg.Tracing.ServiceVersion,
+		Environment:    cfg.App.Environment,
+		JaegerEndpoint: cfg.Tracing.JaegerEndpoint,
+		Enabled:        cfg.Tracing.Enabled,
+	})
+	if err != nil {
+		appLogger.Fatal("Failed to init tracer", logger.Error(err))
+	}
+	defer func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := tracer.Shutdown(ctx); err != nil {
+			appLogger.Error("Failed to shutdown tracer", logger.Error(err))
+		}
+	}()
+
+	if cfg.Tracing.Enabled {
+		appLogger.Info("Tracing enabled",
+			logger.String("jaeger_endpoint", cfg.Tracing.JaegerEndpoint),
+		)
+	}
 
 	// Database
 	db, err := initDatabase(cfg)
@@ -88,6 +119,9 @@ func main() {
 		IdleTimeout:  cfg.Server.IdleTimeout,
 	})
 
+	// Add tracing middleware FIRST
+	app.Use(middleware.Tracing(cfg.App.Name, appLogger))
+
 	// Routes
 	route.Setup(app, userHandler, authHandler, jwtService, appLogger)
 
@@ -95,6 +129,7 @@ func main() {
 	go func() {
 		addr := fmt.Sprintf(":%d", cfg.Server.Port)
 		appLogger.Infof("Server listening on %s", addr)
+		appLogger.Infof("Jaeger UI: http://localhost:16686")
 		if err := app.Listen(addr); err != nil {
 			appLogger.Fatal("Failed to start server", logger.Error(err))
 		}

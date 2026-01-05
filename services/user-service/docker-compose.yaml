@@ -1,24 +1,6 @@
 name: user-service
 
 services:
-  postgres:
-    image: postgres:15-alpine
-    container_name: playground-postgres
-    environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
-      POSTGRES_DB: postgres
-    ports:
-      - "5432:5432"
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
-      - ./infrastructure/docker/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
   redis:
     image: redis:8.4.0
     container_name: playground-redis
@@ -51,13 +33,14 @@ services:
       - kafka_data:/bitnami/kafka
 
   jaeger:
-    image: jaegertracing/all-in-one:latest
+    image: jaegertracing/all-in-one:1.75.0
     container_name: playground-jaeger
     ports:
       - "16686:16686" # UI
-      - "14268:14268" # HTTP collector
+      - "4317:4317" # OTLP gRPC
+      - "4318:4318" # OTLP HTTP
+      - "14268:14268" # Legacy HTTP collector
 
 volumes:
-  postgres_data:
   redis_data:
   kafka_data:

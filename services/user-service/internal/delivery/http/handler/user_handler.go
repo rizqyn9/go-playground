@@ -9,31 +9,75 @@ import (
 	"github.com/rizqyn9/go-playground/services/user-service/internal/usecase"
 	"github.com/rizqyn9/go-playground/shared/libs/httputil"
 	"github.com/rizqyn9/go-playground/shared/libs/logger"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
 )
 
 type UserHandler struct {
-	userUsecase usecase.UserUsecase
+	userUsecase *usecase.UserUsecase
 	logger      *logger.Logger
+	tracer      trace.Tracer
 }
 
-func NewUserHandler(uc usecase.UserUsecase, log *logger.Logger) *UserHandler {
+func NewUserHandler(uc *usecase.UserUsecase, log *logger.Logger) *UserHandler {
 	return &UserHandler{
 		userUsecase: uc,
 		logger:      log,
+		tracer:      otel.Tracer("user-handler"),
 	}
 }
 
 func (h *UserHandler) CreateUser(c *fiber.Ctx) error {
+	// Get context from Fiber (already contains trace from middleware)
+	ctx := c.UserContext()
+
+	// Start handler span
+	ctx, span := h.tracer.Start(ctx, "CreateUser",
+		trace.WithSpanKind(trace.SpanKindInternal),
+		trace.WithAttributes(
+			attribute.String("handler", "CreateUser"),
+		),
+	)
+	defer span.End()
+
+	// Parse request with span event
+	span.AddEvent("Parsing request body")
 	var req request.CreateUserRequest
 	if err := c.BodyParser(&req); err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "Invalid request body")
+		h.logger.ErrorCtx(ctx, "Invalid request body", logger.Error(err))
 		return httputil.RespondBadRequest(c, "Invalid request body")
 	}
+
+	// Add request attributes to span
+	span.SetAttributes(
+		attribute.String("user.email", req.Email),
+		attribute.String("user.username", req.Username),
+	)
+
+	// Validate
+	span.AddEvent("Validating request")
 	if err := req.Validate(); err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "Validation failed")
+		h.logger.WarnCtx(ctx, "Validation failed", logger.Error(err))
 		return httputil.RespondBadRequest(c, err.Error())
 	}
 
-	user, err := h.userUsecase.CreateUser(c.Context(), req)
+	// Call usecase (usecase will create its own child span)
+	span.AddEvent("Calling usecase")
+	user, err := h.userUsecase.CreateUser(ctx, req)
 	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
+		h.logger.ErrorCtx(ctx, "Failed to create user",
+			logger.Error(err),
+			logger.String("email", req.Email),
+		)
+
 		switch err {
 		case domain.ErrEmailAlreadyExists:
 			return httputil.RespondConflict(c, "Email already exists")
@@ -44,118 +88,46 @@ func (h *UserHandler) CreateUser(c *fiber.Ctx) error {
 		}
 	}
 
+	// Success
+	span.SetAttributes(
+		attribute.String("user.id", user.ID.String()),
+		attribute.Bool("user.active", user.IsActive),
+	)
+	span.SetStatus(codes.Ok, "User created successfully")
+
+	h.logger.InfoCtx(ctx, "User created successfully",
+		logger.String("user_id", user.ID.String()),
+		logger.String("email", user.Email),
+	)
+
 	return httputil.RespondCreated(c, response.ToUserResponse(user))
 }
 
 func (h *UserHandler) GetUser(c *fiber.Ctx) error {
+	ctx := c.UserContext()
+	ctx, span := h.tracer.Start(ctx, "GetUser")
+	defer span.End()
+
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "Invalid user ID")
 		return httputil.RespondBadRequest(c, "Invalid user ID")
 	}
 
-	user, err := h.userUsecase.GetUser(c.Context(), id)
+	span.SetAttributes(attribute.String("user.id", id.String()))
+
+	user, err := h.userUsecase.GetUser(ctx, id)
 	if err != nil {
+		span.RecordError(err)
 		if err == domain.ErrUserNotFound {
+			span.SetStatus(codes.Error, "User not found")
 			return httputil.RespondNotFound(c, "User not found")
 		}
+		span.SetStatus(codes.Error, err.Error())
 		return httputil.RespondInternalError(c, "Failed to get user")
 	}
 
+	span.SetStatus(codes.Ok, "User found")
 	return httputil.RespondSuccess(c, response.ToUserResponse(user))
-}
-
-func (h *UserHandler) UpdateUser(c *fiber.Ctx) error {
-	id, err := uuid.Parse(c.Params("id"))
-	if err != nil {
-		return httputil.RespondBadRequest(c, "Invalid user ID")
-	}
-
-	var req request.UpdateUserRequest
-	if err := c.BodyParser(&req); err != nil {
-		return httputil.RespondBadRequest(c, "Invalid request body")
-	}
-
-	user, err := h.userUsecase.UpdateUser(c.Context(), id, req)
-	if err != nil {
-		if err == domain.ErrUserNotFound {
-			return httputil.RespondNotFound(c, "User not found")
-		}
-		return httputil.RespondInternalError(c, "Failed to update user")
-	}
-
-	return httputil.RespondSuccess(c, response.ToUserResponse(user))
-}
-
-func (h *UserHandler) DeleteUser(c *fiber.Ctx) error {
-	id, err := uuid.Parse(c.Params("id"))
-	if err != nil {
-		return httputil.RespondBadRequest(c, "Invalid user ID")
-	}
-
-	if err := h.userUsecase.DeleteUser(c.Context(), id); err != nil {
-		if err == domain.ErrUserNotFound {
-			return httputil.RespondNotFound(c, "User not found")
-		}
-		return httputil.RespondInternalError(c, "Failed to delete user")
-	}
-
-	return httputil.RespondNoContent(c)
-}
-
-func (h *UserHandler) ListUsers(c *fiber.Ctx) error {
-	var req request.ListUsersRequest
-	if err := c.QueryParser(&req); err != nil {
-		return httputil.RespondBadRequest(c, "Invalid query parameters")
-	}
-
-	if req.Page < 1 {
-		req.Page = 1
-	}
-	if req.PerPage < 1 {
-		req.PerPage = 10
-	}
-	if req.PerPage > 100 {
-		req.PerPage = 100
-	}
-
-	users, total, err := h.userUsecase.ListUsers(c.Context(), req)
-	if err != nil {
-		return httputil.RespondInternalError(c, "Failed to list users")
-	}
-
-	return httputil.RespondWithPagination(c, response.ToUserListResponse(users), req.Page, req.PerPage, int(total))
-}
-
-func (h *UserHandler) GetProfile(c *fiber.Ctx) error {
-	userID := c.Locals("user_id").(string)
-	id, _ := uuid.Parse(userID)
-
-	user, err := h.userUsecase.GetUser(c.Context(), id)
-	if err != nil {
-		return httputil.RespondInternalError(c, "Failed to get profile")
-	}
-
-	return httputil.RespondSuccess(c, response.ToUserResponse(user))
-}
-
-func (h *UserHandler) ChangePassword(c *fiber.Ctx) error {
-	userID := c.Locals("user_id").(string)
-	id, _ := uuid.Parse(userID)
-
-	var req request.ChangePasswordRequest
-	if err := c.BodyParser(&req); err != nil {
-		return httputil.RespondBadRequest(c, "Invalid request body")
-	}
-	if err := req.Validate(); err != nil {
-		return httputil.RespondBadRequest(c, err.Error())
-	}
-
-	if err := h.userUsecase.ChangePassword(c.Context(), id, req); err != nil {
-		if err == domain.ErrInvalidCredentials {
-			return httputil.RespondBadRequest(c, "Invalid old password")
-		}
-		return httputil.RespondInternalError(c, "Failed to change password")
-	}
-
-	return httputil.RespondSuccessWithMessage(c, "Password changed successfully", nil)
 }

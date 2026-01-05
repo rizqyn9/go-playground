@@ -42,16 +42,19 @@ func Setup(app *fiber.App, userHandler *handler.UserHandler, authHandler *handle
 	auth.Post("/refresh", authHandler.RefreshToken)
 
 	// Protected routes
-	authMiddleware := middleware.Auth(jwtService, log)
+	// authMiddleware := middleware.Auth(jwtService, log)
 
-	users := v1.Group("/users", authMiddleware)
-	users.Get("/", userHandler.ListUsers)
+	// users := v1.Group("/users", authMiddleware)
+
+	users := v1.Group("/users")
+
+	// users.Get("/", userHandler.ListUsers)
 	users.Post("/", userHandler.CreateUser)
 	users.Get("/:id", userHandler.GetUser)
-	users.Put("/:id", userHandler.UpdateUser)
-	users.Delete("/:id", userHandler.DeleteUser)
+	// users.Put("/:id", userHandler.UpdateUser)
+	// users.Delete("/:id", userHandler.DeleteUser)
 
-	profile := v1.Group("/profile", authMiddleware)
-	profile.Get("/", userHandler.GetProfile)
-	profile.Post("/change-password", userHandler.ChangePassword)
+	// profile := v1.Group("/profile", authMiddleware)
+	// profile.Get("/", userHandler.GetProfile)
+	// profile.Post("/change-password", userHandler.ChangePassword)
 }
