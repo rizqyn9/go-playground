@@ -1,6 +1,5 @@
 package response
 
-// LoginResponse represents login response
 type LoginResponse struct {
 	User         *UserResponse `json:"user"`
 	AccessToken  string        `json:"access_token"`
@@ -9,7 +8,6 @@ type LoginResponse struct {
 	ExpiresIn    int           `json:"expires_in"`
 }
 
-// RefreshTokenResponse represents token refresh response
 type RefreshTokenResponse struct {
 	AccessToken string `json:"access_token"`
 	TokenType   string `json:"token_type"`
